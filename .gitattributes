@@ -1,0 +1,2 @@
+# shell 脚本强制 LF：Windows 提交带 CRLF 会导致服务器上 shebang 失效（: No such file or directory）
+*.sh text eol=lf

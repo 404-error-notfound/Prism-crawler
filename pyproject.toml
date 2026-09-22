@@ -1,0 +1,30 @@
+[project]
+name = "hot-crawler"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "scrapy>=2.12",
+    "scrapy-rotating-proxies>=0.6.2",
+    "elasticsearch>=8.0",
+    "python-dotenv>=1.0",
+    "feedparser>=6.0",
+    "trafilatura>=1.8",
+    "readability-lxml>=0.8",
+    "crawl4ai>=0.4",
+    "sentence-transformers>=3.0",
+    "requests>=2.31",
+    # 显式声明为直接依赖——uv 的 tool.uv.sources 只对直接依赖生效，
+    # 不写在这里下面的 pytorch-cpu 源配置会被忽略
+    "torch>=2",
+]
+
+# torch 只用 CPU 推理（容器无 GPU）：从 PyTorch 官方 CPU 源装，
+# 避免 PyPI 版拖入 nvidia-*/cuda-toolkit 全家桶（约 3.5GB 纯浪费，
+# 且大包下载超时会直接搞挂构建——生产构建已踩过）
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]

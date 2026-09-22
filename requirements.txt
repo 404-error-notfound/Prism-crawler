@@ -1,0 +1,7 @@
+scrapy>=2.12
+scrapy-rotating-proxies>=0.6.2   # 代理池轮换
+meilisearch>=0.31.0
+python-dotenv>=1.0
+feedparser>=6.0                  # RSS 解析
+trafilatura>=1.8                 # 正文抓取
+sentence-transformers>=3.0       # bge-small 向量（可选）

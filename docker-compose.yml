@@ -1,0 +1,82 @@
+# 全栈部署：crawler(Scrapy 调度器) + rsshub(自建 RSS 源)
+# Elasticsearch 使用远程集群，不在此处起容器，连接信息统一在 .env 中配置
+# （部署时由 deploy/deploy.sh 从 .env.<环境> 同步为 .env）。
+# 兼容 Docker 18.09.8 —— Compose 文件格式最高支持 3.7
+version: "3.7"
+
+# CentOS 7 + Docker 18.09 兼容：旧版 seccomp profile 不含 clone3 系统调用，
+# 新版 Python/glibc（python:3.11-slim bookworm, glibc 2.36+）线程创建会崩溃，
+# 表现为容器退出码 139（SIGSEGV）无限重启。待宿主机升级 Docker 20.10+ 后可删除此块。
+# init: true 用 docker-init(tini) 作 PID 1：回收 Chromium 等孤儿僵尸进程并转发信号
+# （python 作 PID 1 不 reap 孤儿，僵尸会无限积累；若宿主机缺 docker-init 二进制，
+#  容器会启动失败并立即在部署状态检查中暴露，届时删掉该行回退）
+# pids_limit 4096：防失控 fork（此前为 0=无上限，是句柄/PID 耗尽事故的放大器）
+x-kernel-opts: &kernel-opts
+  init: true
+  security_opt:
+    - seccomp:unconfined
+  pids_limit: 4096
+  ulimits:
+    nproc: 65535
+    nofile: 65535
+
+services:
+  crawler:
+    <<: *kernel-opts
+    build: .
+    image: prism-crawler:latest
+    pull_policy: never
+    container_name: prism-crawler
+    restart: always
+    depends_on:
+      - rsshub
+    # ES 连接、代理、爬取控制、向量模型等全部来自 .env
+    # （deploy/deploy.sh 部署时从 .env.<环境> 同步为 .env）
+    env_file:
+      - .env
+    # 这里只固定与部署形态相关的变量（environment 优先级高于 env_file）
+    environment:
+      # RSS 源走同 compose 的自建 rsshub 容器，不用 .env 里的公网地址
+      - RSSHUB_BASE=http://rsshub:1200
+      # 模型已烘焙进镜像，离线加载，跳过 HF Hub HEAD 检查（否则每次 crawl 卡数分钟超时重试）
+      # 若 EMBED_MODEL 换成其他模型需要联网下载时，去掉此行
+      - HF_HUB_OFFLINE=1
+    volumes:
+      # 源码热挂载：改代码后重启容器即可生效（注意：长进程不会自动重载）
+      - ./hot_crawler:/app/hot_crawler
+      - ./main.py:/app/main.py
+      - ./scrapy.cfg:/app/scrapy.cfg
+      - ./pyproject.toml:/app/pyproject.toml
+      - ./logs:/app/logs
+      - hf_cache:/root/.cache/huggingface
+      - pw_cache:/ms-playwright
+    # 内存硬上限：超限只杀本容器（restart: always 拉起），不再拖垮宿主机
+    mem_limit: 3g
+    # CPU 软上限：3 个并发爬虫同时跑 bge 推理时不会打满全核挤占宿主机其他服务
+    cpus: 2.5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  rsshub:
+    <<: *kernel-opts
+    image: docker.m.daocloud.io/diygod/rsshub:latest
+    container_name: rsshub
+    restart: always
+    environment:
+      - NODE_ENV=production
+      - CACHE_TYPE=memory
+    # rsshub 缓存全在 Node 进程内存里，必须有自己的保险丝
+    mem_limit: 1g
+    cpus: 1.0
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  hf_cache:
+  pw_cache:
