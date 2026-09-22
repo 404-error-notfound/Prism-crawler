@@ -155,7 +155,7 @@ tail -f logs/crawler-baidu.log    # 单个 spider（子进程按 spider 分文�
 
 ## Prism Integration
 
-This crawler feeds the `hot_news` ES index consumed by [prism](../prism). When Prism's orchestrator finds ≥ `hot_index_min_hits` (default 3) results in ES, it returns them directly (<10ms), skipping the SearXNG cold path. Set `HOT_INDEX_ENABLED=true` in Prism to activate.
+This crawler feeds the `hot_news` ES index consumed by [Prism](https://github.com/404-error-notfound/Prism). When Prism's orchestrator finds ≥ `hot_index_min_hits` (default 3) results in ES, it returns them directly (<10ms), skipping the SearXNG cold path. Set `HOT_INDEX_ENABLED=true` in Prism to activate.
 
 ## Agent skills
 
