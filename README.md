@@ -1,6 +1,6 @@
-# hot-crawler
+# hot-crawler（Prism-crawler）
 
-Prism 热点索引爬虫 —— 定时抓取国内主流平台热榜与新闻 RSS，写入 Elasticsearch，为 [prism](../prism) 提供 <10ms 热路查询能力。
+Prism 热点索引爬虫 —— 定时抓取国内主流平台热榜与新闻 RSS，写入 Elasticsearch，为 [Prism](https://github.com/404-error-notfound/Prism) 提供 <10ms 热路查询能力。
 
 ## 功能
 
@@ -71,7 +71,7 @@ scrapy crawl nfra
 ES 是独立 VM 集群，只需部署爬虫容器：
 
 ```bash
-cp .env.example .env   # ES_URL 填集群内网地址，如 http://192.168.1.10:9200
+cp .env.example .env   # ES_URL 填集群内网地址，如 http://<ES_NODE_IP>:9200
 docker compose up -d --build
 docker compose logs -f crawler
 ```
