@@ -1,10 +1,19 @@
 #!/bin/bash
-set -e
-
-# Jenkins 部署脚本
-# 参数由 Jenkins 构建参数传入：
+# =============================================================================
+# jenkins.sh — Jenkins 流水线部署脚本（在 Jenkins agent 上执行，非目标机）
+#
+# 用途：按构建分支选定目标服务器与环境，rsync 推送代码后在目标机上远程
+#       执行 deploy/deploy.sh 完成发布。分支映射：origin/test -> 测试机。
+#
+# 参数（由 Jenkins 构建参数/环境注入）：
 #   branchs    Git 分支，如 origin/develop / origin/test / origin/master
 #   WORKSPACE  Jenkins 自动注入的工作区路径
+#
+# 前置条件：
+#   - Jenkins agent 可免密 ssh 到目标机（WEB_USER@IP），且有 rsync
+#   - 目标机 /opt/web/prism-crawler 下已有 .env.<环境>（rsync 显式排除 .env）
+# =============================================================================
+set -e
 
 PROJECT=prism-crawler
 SOURCE_CODE=${WORKSPACE}

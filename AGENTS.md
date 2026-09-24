@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+This file provides guidance to AI coding agents (Codex, Claude Code, etc.) when working with code in this repository. It is the single source of truth for architecture, commands and design decisions — `CLAUDE.md` points here. 面向使用者的功能/配置说明见 [README.md](README.md)，改动后需同步。
 
 ## Project Overview
 
@@ -125,10 +125,12 @@ Copy `.env.example` to `.env`. Key variables:
 | `ES_LOG_INDEX` | `crawler_log` | Kibana log index name（与 hot_news 隔离）|
 | `RSSHUB_BASE` | `https://rsshub.app` | Self-host for better rate limits |
 | `EMBED_MODEL` | `BAAI/bge-small-zh-v1.5` | Empty string disables vector generation |
+| `HF_ENDPOINT` | `https://hf-mirror.com` | HuggingFace 镜像（海外可留空） |
 | `HF_HUB_OFFLINE` | `""` | compose 中固定为 `1`：模型已烘焙进镜像，离线加载，避免每次 crawl 卡在 HF Hub 超时重试 |
 | `FETCH_CONTENT` | `true` | Disable to skip full-text fetching (~5x proxy cost) |
 | `SIMHASH_THRESHOLD` | `3` | Hamming distance ≤ this = duplicate |
 | `CONTENT_MAX_CHARS` | `2000` | Max characters kept from full-text extraction |
+| `LOG_LEVEL` | `INFO` | 日志级别 |
 | `LOG_DIR` | `logs/` | File log output directory |
 | `HTTP_PROXY` / `HTTPS_PROXY` | empty | Scrapy reads these directly |
 
@@ -159,7 +161,7 @@ tail -f logs/crawler.log          # 调度进程
 tail -f logs/crawler-baidu.log    # 单个 spider（子进程按 spider 分文件）
 ```
 
-**Kibana log monitoring**: Create a Data View with index pattern `crawler_log`, timestamp `@timestamp`. Fields: `level`（keyword，可直接过滤）、`logger`（keyword）、`message`（text）、`exception`（text，有异常时才有）。
+**Kibana log monitoring**: Create a Data View with index pattern `crawler_log`, timestamp `@timestamp`. 字段与 `run_id` 全阶段检索用法见 [README.md](README.md#kibana-日志)（现行字段 `msg`/`exc`，历史文档另有 `message`/`exception`）。
 
 ## Prism Integration
 
@@ -169,7 +171,7 @@ This crawler feeds the `hot_news` ES index consumed by [Prism](https://github.co
 
 ### Issue tracker
 
-Issues live in GitHub Issues. See `docs/agents/issue-tracker.md`.
+Issues live in a self-hosted GitLab instance, managed via the `glab` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
