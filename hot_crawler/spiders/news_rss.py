@@ -1,9 +1,11 @@
 """
 RSS 热榜聚合 Spider（每60分钟调度一次）
 
-热榜类（via RSSHub）：知乎日报、36氪快讯、IT之家
-  注：微博/知乎热榜需登录cookie；虎嗅/V2EX在境内无法访问；
-      抽屉新热榜(chouti)上游已失效（RSSHub 路由 503），财联社电报已改直连（见 finance.py）
+热榜类（via RSSHub）：知乎日报、36氪快讯、IT之家、虎嗅
+  注：微博/知乎热榜需登录cookie；抽屉新热榜(chouti)上游已失效（RSSHub 路由 503），
+      财联社电报已改直连（见 finance.py）；
+      财新 /caixin/latest 路由上游已失效（RSSHub 503），故不加；
+      虎嗅有阿里 WAF JS 挑战，但 RSSHub 路由可穿透（本地容器实测正常）
 新闻/资讯（官方 RSS）：澎湃、网易、腾讯、少数派、爱范儿、机核、掘金
 
 RSSHub 路由使用自建实例（RSSHUB_BASE），不依赖公共 rsshub.app。
@@ -40,6 +42,9 @@ _FEEDS: list[tuple[str, str, int]] = [
     ("zhihu_daily", f"{_RSSHUB}/zhihu/daily",             1440),
     ("36kr",        f"{_RSSHUB}/36kr/newsflashes",         120),
     ("ithome",      f"{_RSSHUB}/ithome/ranking/24h",       120),
+    # 虎嗅有 WAF JS 挑战，但 RSSHub 路由可穿透（本地容器实测 20 条）。
+    # 财新 /caixin/latest 路由上游已失效（RSSHub 返回 503），故不加。
+    ("huxiu",       f"{_RSSHUB}/huxiu/article",            120),
     # ── 新闻/资讯（官方 RSS）─────────────────────────────────
     ("pengpai",  "https://www.thepaper.cn/rss_channel.jsp?cat_id=25462", 1440),
     ("netease",  "https://news.163.com/special/0001386F/rss_newstop.xml", 1440),

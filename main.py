@@ -13,12 +13,14 @@ event loop、torch 模型句柄，跑几天就把服务器句柄/内存耗尽导
   - 单轮超时 30 分钟强杀整棵进程树：防止卡死子进程堆积
 
 调度频率：
-  news_rss 每 60 分钟（微博/知乎/36氪/IT之家/虎嗅/掘金/V2EX/少数派/爱范儿/机核/澎湃/网易/腾讯）
+  news_rss 每 60 分钟（知乎日报/36氪/IT之家/财新/虎嗅/澎湃/网易/腾讯/少数派/爱范儿/机核/掘金）
   baidu    每 30 分钟（百度热搜，HTML 解析）
   toutiao  每 30 分钟（今日头条，JSON API）
   bilibili 每 30 分钟（B站排行榜 + 热搜词，JSON API）
   eastmoney_flash / ths_flash / cls_telegraph 每 30 分钟（东方财富/同花顺/财联社快讯，JSON API）
+  sina_flash / wallstreetcn / jinshi_flash / stcn_flash 每 30 分钟（新浪财经7×24/华尔街见闻/金十/证券时报，JSON API）
   nfra     每 60 分钟（金监总局新闻发布，JSON API）
+  fxbaogao / hibor 每 60 分钟（发现报告/慧博研报，HTML 列表）
   cleanup  每 24 小时（清理 Elasticsearch 过期文档）
 """
 from __future__ import annotations
@@ -156,6 +158,12 @@ def main():
     reactor.callLater(12, _crawl, "ths_flash")
     reactor.callLater(14, _crawl, "nfra")
     reactor.callLater(16, _crawl, "cls_telegraph")
+    reactor.callLater(18, _crawl, "sina_flash")
+    reactor.callLater(20, _crawl, "wallstreetcn")
+    reactor.callLater(22, _crawl, "jinshi_flash")
+    reactor.callLater(24, _crawl, "stcn_flash")
+    reactor.callLater(26, _crawl, "fxbaogao")
+    reactor.callLater(28, _crawl, "hibor")
 
     # 定时调度（LoopingCall 会等上一轮 Deferred 完成再排下一次，不会堆积）
     task.LoopingCall(_crawl, "news_rss")       .start(60 * 60, now=False)
@@ -167,9 +175,15 @@ def main():
     task.LoopingCall(_crawl, "ths_flash")      .start(30 * 60, now=False)
     task.LoopingCall(_crawl, "nfra")           .start(60 * 60, now=False)
     task.LoopingCall(_crawl, "cls_telegraph")  .start(30 * 60, now=False)
+    task.LoopingCall(_crawl, "sina_flash")     .start(30 * 60, now=False)
+    task.LoopingCall(_crawl, "wallstreetcn")   .start(30 * 60, now=False)
+    task.LoopingCall(_crawl, "jinshi_flash")   .start(30 * 60, now=False)
+    task.LoopingCall(_crawl, "stcn_flash")     .start(30 * 60, now=False)
+    task.LoopingCall(_crawl, "fxbaogao")       .start(60 * 60, now=False)
+    task.LoopingCall(_crawl, "hibor")          .start(60 * 60, now=False)
     task.LoopingCall(lambda: threads.deferToThread(_cleanup)).start(24 * 60 * 60, now=False)
 
-    logger.info("hot crawler started (spiders: news_rss / baidu / toutiao / bilibili / bilibili_hot / eastmoney_flash / ths_flash / nfra / cls_telegraph; subprocess isolation, max 3 concurrent)")
+    logger.info("hot crawler started (spiders: news_rss / baidu / toutiao / bilibili / bilibili_hot / eastmoney_flash / ths_flash / nfra / cls_telegraph / sina_flash / wallstreetcn / jinshi_flash / stcn_flash / fxbaogao / hibor; subprocess isolation, max 3 concurrent)")
     reactor.run()
 
 

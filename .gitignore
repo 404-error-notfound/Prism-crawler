@@ -7,10 +7,10 @@ __pycache__/
 dist/
 build/
 .env
-.env.prod
-.env.test
 .venv/
 venv/
 logs/
 .scrapy/
 .idea/
+/.env.prod
+/.env.test

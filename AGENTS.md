@@ -52,9 +52,10 @@ crawler/
 │   └── spiders/
 │       ├── baidu.py          # HTML CSS selectors
 │       ├── toutiao.py        # JSON API
-│       ├── news_rss.py       # feedparser, 10 RSS feeds
+│       ├── news_rss.py       # feedparser, 11 RSS feeds
 │       ├── bilibili.py       # BilibiliSpider + BilibiliHotSpider
-│       └── finance.py        # 东财/同花顺/财联社快讯 + 金监总局
+│       ├── finance.py        # 东财/同花顺/财联社/新浪财经/华尔街见闻/金十/证券时报快讯 + 金监总局
+│       └── research.py       # 发现报告/慧博投研 研报列表（HTML SSR）
 ├── docker-compose.yml
 ├── Dockerfile
 ├── requirements.txt
@@ -68,7 +69,7 @@ crawler/
 Spider → HotItem → ContentFetchPipeline(200) → EmbedPipeline(300) → DedupPipeline(400) → ESPipeline(500)
 ```
 
-- **`main.py`** — Twisted reactor scheduler; runs all nine spiders on staggered intervals (news_rss/nfra: 60min, baidu/toutiao/bilibili/bilibili_hot/eastmoney_flash/ths_flash/cls_telegraph: 30min), plus a cleanup job that deletes docs older than 400 days. **每轮爬取 fork 独立 `python -m scrapy crawl <name>` 子进程**（`deferToThread` + `subprocess.Popen`），子进程退出后 OS 回收全部句柄/内存/Chromium——旧架构同进程 `CrawlerRunner` 反复 crawl 会泄漏 Playwright 浏览器、event loop 和 torch 模型，长跑必耗尽句柄拖垮服务器。防护：`DeferredSemaphore(3)` 限并发（控制 torch+Chromium 内存峰值），单轮超时 30 分钟强杀整棵进程树（POSIX `killpg` / Windows `taskkill /T`）。
+- **`main.py`** — Twisted reactor scheduler; runs all fifteen spiders on staggered intervals (news_rss/nfra/fxbaogao/hibor: 60min, baidu/toutiao/bilibili/bilibili_hot/eastmoney_flash/ths_flash/cls_telegraph/sina_flash/wallstreetcn/jinshi_flash/stcn_flash: 30min), plus a cleanup job that deletes docs older than 400 days. **每轮爬取 fork 独立 `python -m scrapy crawl <name>` 子进程**（`deferToThread` + `subprocess.Popen`），子进程退出后 OS 回收全部句柄/内存/Chromium——旧架构同进程 `CrawlerRunner` 反复 crawl 会泄漏 Playwright 浏览器、event loop 和 torch 模型，长跑必耗尽句柄拖垮服务器。防护：`DeferredSemaphore(3)` 限并发（控制 torch+Chromium 内存峰值），单轮超时 30 分钟强杀整棵进程树（POSIX `killpg` / Windows `taskkill /T`）。
 - **`hot_crawler/logutil.py`** — 日志装配，settings 导入时自动执行（`setup_logging()` 幂等），调度进程与爬虫子进程共用：文件日志按进程角色分文件（调度进程 `logs/crawler.log`，子进程 `logs/crawler-<spider>.log`，RotatingFileHandler 非多进程安全故按 spider 拆分）；`_ESLogHandler`（queue+worker-thread pattern）把 DEBUG+ 日志从 `hot_crawler.*` / `__main__` / spider 名 logger 写入 ES `crawler_log` 索引（`ES_LOG_INDEX` 可配）供 Kibana 查看。
 - **`hot_crawler/items.py`** — Single `HotItem` dataclass; `content`, `vectors`, and `simhash` fields are filled by pipelines (not spiders).
 - **`hot_crawler/pipelines.py`** — Four sequential pipelines (Scrapy 2.13+ API: no `spider` arg in hook methods):
@@ -77,18 +78,19 @@ Spider → HotItem → ContentFetchPipeline(200) → EmbedPipeline(300) → Dedu
   - `DedupPipeline`: two-pass dedup — in-batch memory cache + ES kNN（有向量）or BM25（无向量）recall top-5 candidates + SimHash Hamming distance comparison
   - `ESPipeline`: batched writes (50 docs/flush); creates index with IK analyzer mapping on `open_spider`; `content` falls back to `snippet` when empty
 - **`hot_crawler/fingerprint.py`** — Custom 64-bit SimHash: CJK character-level + ASCII word-level tokenization, deterministic MD5-based hashing (PYTHONHASHSEED-safe).
-- **`hot_crawler/spiders/`** — Nine spiders:
+- **`hot_crawler/spiders/`** — Fifteen spiders:
   - `baidu.py`: HTML CSS selectors; search-page URLs pre-fill `content` from snippet
   - `toutiao.py`: JSON API; pre-fills `content` from abstract
-  - `news_rss.py`: feedparser aggregating 10 RSS feeds (3 via self-hosted RSSHub + 7 official); strips HTML from summaries; feed 输入截断 5MB、summary 截断 10KB 防畸形上游
+  - `news_rss.py`: feedparser aggregating 11 RSS feeds (4 via self-hosted RSSHub + 7 official); strips HTML from summaries; feed 输入截断 5MB、summary 截断 10KB 防畸形上游。虎嗅有 WAF JS 挑战但 RSSHub 路由可穿透（本地容器实测正常）；财新 /caixin/latest 路由上游已失效（RSSHub 503），未接入
   - `bilibili.py`: two classes — `BilibiliSpider` (ranking TOP30) and `BilibiliHotSpider` (hotword list); kept separate to avoid shared `_batch_seen` cross-dedup
-  - `finance.py`: four classes — `EastmoneyFlashSpider`（东财 7×24 快讯）、`ThsFlashSpider`（同花顺快讯）、`ClsTelegraphSpider`（财联社电报，直连 api/cache 接口，sign=md5(sha1(query))；RSSHub cls 路由上游已失效故不走 RSSHub）、`NfraSpider`（金监总局新闻发布，itemId=925）；快讯类预填 `content`（摘要即全文），nfra 留空走正文抓取
+  - `finance.py`: eight classes — `EastmoneyFlashSpider`（东财 7×24 快讯）、`ThsFlashSpider`（同花顺快讯）、`ClsTelegraphSpider`（财联社电报，直连 api/cache 接口，sign=md5(sha1(query))；RSSHub cls 路由上游已失效故不走 RSSHub）、`NfraSpider`（金监总局新闻发布，itemId=925）、`SinaFlashSpider`（新浪财经 7×24，zhibo 接口）、`WallstreetcnSpider`（华尔街见闻全球宏观信息流，快讯+文章均预填 content 避免撞付费墙）、`JinshiFlashSpider`（金十快讯，flash-api 必须带 x-app-id/x-version/Origin 头否则 502；快讯无公开详情页，url 用首页 + #flash-{id} fragment 保证去重键唯一）、`StcnFlashSpider`（证券时报快讯，/article/list.html?type=kx，需 X-Requested-With 头）；快讯类预填 `content`（摘要即全文），nfra 留空走正文抓取
+  - `research.py`: two classes — `FxbaogaoSpider`（发现报告首页最新研报 → 详情页 ld+json 提取摘要预填 content；ContentFetchPipeline 的 trafilatura 对该站误判编码产乱码，故不走正文管线）、`HiborSpider`（慧博宏观/行业栏目，详情页是登录墙，直接从列表页 `td.tab_tdcolor` 摘要行预填 content）；研报列表无结构化发布时间，`published_at` 留空以 `crawled_at` 为准
 
 ### Scheduling Frequency
 
 | Spider | Interval | Source |
 |---|---|---|
-| `news_rss` | 60 min | 10 RSS feeds (3 RSSHub + 7 official) |
+| `news_rss` | 60 min | 11 RSS feeds (4 RSSHub + 7 official) |
 | `baidu` | 30 min | 百度热搜 HTML |
 | `toutiao` | 30 min | 头条热榜 JSON API |
 | `bilibili` | 30 min | B站排行榜 TOP30 JSON API |
@@ -97,9 +99,15 @@ Spider → HotItem → ContentFetchPipeline(200) → EmbedPipeline(300) → Dedu
 | `ths_flash` | 30 min | 同花顺快讯 JSON API |
 | `cls_telegraph` | 30 min | 财联社电报 JSON API（api/cache，带签名） |
 | `nfra` | 60 min | 金监总局新闻发布 JSON API（itemId=925） |
+| `sina_flash` | 30 min | 新浪财经 7×24 快讯 JSON API（zhibo） |
+| `wallstreetcn` | 30 min | 华尔街见闻全球宏观信息流 JSON API |
+| `jinshi_flash` | 30 min | 金十数据快讯 JSON API（需 x-app-id 等头） |
+| `stcn_flash` | 30 min | 证券时报快讯 JSON API |
+| `fxbaogao` | 60 min | 发现报告最新研报 HTML 列表 |
+| `hibor` | 60 min | 慧博投研宏观/行业研报 HTML 列表 |
 | cleanup | 24 hr | Deletes docs older than 400 days |
 
-Startup stagger: `callLater(0/2/4/6/8/10/12/14/16)` to avoid concurrent ES write conflicts on first run.
+Startup stagger: `callLater(0/2/4/.../28)` to avoid concurrent ES write conflicts on first run.
 
 ### Elasticsearch Document Schema
 Index: `hot_news`（IK 分词器，`ik_max_word` 写入 / `ik_smart` 搜索）。Fields: `id` (sha1 of URL, 16 chars), `title`, `snippet`, `content`, `url`, `source`, `heat_score`, `simhash`, `crawled_at`, `crawled_at_ts`, `published_at`, `published_at_ts`, and optionally `vectors` (dense_vector, 512 dims, cosine similarity for kNN).
@@ -129,7 +137,7 @@ Copy `.env.example` to `.env`. Key variables:
 - **Dedup strategy**: kNN cosine search (when vectors available) or BM25 `match` query recall top-5 candidates from Elasticsearch, then SimHash Hamming distance comparison. In-batch memory cache prevents same-round duplicates without network calls.
 - **Vector embeddings are optional**: If `EMBED_MODEL` is empty, `EmbedPipeline` raises `NotConfigured` and is skipped; dedup falls back to BM25 title match.
 - **IK 分词**: Index uses `ik_max_word` for indexing and `ik_smart` for search, enabling precise Chinese tokenization.
-- **Spider startup stagger**: `main.py` uses `callLater(0/2/4/6/8/10/12/14/16)` to avoid concurrent ES write conflicts on first run.
+- **Spider startup stagger**: `main.py` uses `callLater(0/2/4/.../28)` to avoid concurrent ES write conflicts on first run.
 - **子进程隔离**: 每轮 crawl 是独立子进程，爬虫内任何资源泄漏随进程退出被 OS 回收；`DeferredSemaphore(3)` 限并发，单轮 30 分钟超时强杀进程树（强杀后 `proc.wait()` 回收，防僵尸积累）。compose 侧兜底：`init: true`（tini 作 PID 1 回收 Chromium 孤儿僵尸）、`pids_limit: 4096`、`mem_limit: 3g`（rsshub 1g）、`cpus: 2.5`（rsshub 1.0）、`nofile: 65535`。Dockerfile 有 HEALTHCHECK（40 分钟内无 crawler*.log 更新即 unhealthy，仅标记不自动重启）。
 - **响应体上限**: `DOWNLOAD_MAXSIZE=5MB` / `DOWNLOAD_WARNSIZE=2MB`——Scrapy 默认单响应体 1GB，畸形上游响应可在进程内 OOM。
 - **Proxy**: `HTTP_PROXY` env var activates `HttpProxyMiddleware`; individual requests can override via `meta={"proxy": "..."}`.

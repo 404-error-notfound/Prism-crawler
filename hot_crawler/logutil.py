@@ -33,6 +33,8 @@ _internal_logger = logging.getLogger("hot_crawler.logutil")
 _SPIDER_LOGGERS = (
     "news_rss", "baidu", "toutiao", "bilibili", "bilibili_hot",
     "eastmoney_flash", "ths_flash", "nfra", "cls_telegraph",
+    "sina_flash", "wallstreetcn", "jinshi_flash", "stcn_flash",
+    "fxbaogao", "hibor",
 )
 
 

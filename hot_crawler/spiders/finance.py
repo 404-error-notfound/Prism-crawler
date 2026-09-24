@@ -5,6 +5,10 @@
 - ThsFlashSpider:       同花顺快讯（每30分钟调度一次）
 - ClsTelegraphSpider:   财联社电报（每30分钟调度一次）
 - NfraSpider:           国家金融监督管理总局 新闻发布（每60分钟调度一次）
+- SinaFlashSpider:      新浪财经 7×24 快讯（每30分钟调度一次）
+- WallstreetcnSpider:   华尔街见闻 全球宏观信息流（每30分钟调度一次）
+- JinshiFlashSpider:    金十数据快讯（每30分钟调度一次）
+- StcnFlashSpider:      证券时报快讯（每30分钟调度一次）
 
 快讯类的摘要即全文，预填 content 让 ContentFetchPipeline 跳过正文抓取；
 金监总局是公文，留空 content 走正文抓取管线。
@@ -12,10 +16,12 @@
 注：财联社原本走 RSSHub /cls/telegraph 路由，但镜像内版本的上游接口
 （nodeapi/updateTelegraphList）已被财联社下线（404），故改为直连官方
 api/cache 接口，签名算法与 RSSHub 新版路由一致：md5(sha1(排序后的query))。
+金十 flash-api 必须带 x-app-id/x-version/Origin 头，否则网关直接 502。
 """
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -221,6 +227,216 @@ class NfraSpider(scrapy.Spider):
                 snippet="",
                 content="",  # 公文有实际内容，走 ContentFetchPipeline 抓正文
                 published_at=_cst_to_iso(entry.get("publishDate", "")),
+            )
+        self.logger.info(
+            "crawl.parse_done: %d items", count,
+            extra={"stage": "parse", "out_count": count},
+        )
+
+
+_SINA_TITLE = re.compile(r"^【(.+?)】")
+_HTML_TAG = re.compile(r"<[^>]+>")
+
+
+def _epoch_to_iso(value) -> str | None:
+    """epoch 秒/毫秒 → UTC ISO"""
+    try:
+        ts = int(value)
+        if ts > 10_000_000_000:  # 毫秒
+            ts //= 1000
+        return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+class SinaFlashSpider(scrapy.Spider):
+    """新浪财经 7×24 快讯：https://finance.sina.com.cn/7x24/"""
+
+    name = "sina_flash"
+    custom_settings = {
+        "DEFAULT_REQUEST_HEADERS": {
+            "User-Agent": _UA,
+            "Referer": "https://finance.sina.com.cn/7x24/",
+        }
+    }
+
+    async def start(self):
+        yield scrapy.Request(
+            "https://zhibo.sina.com.cn/api/zhibo/feed"
+            "?page=1&page_size=50&zhibo_id=152&tag_id=0&dire=f&dpc=1",
+            callback=self.parse,
+        )
+
+    def parse(self, response):
+        feed = (((response.json() or {}).get("result") or {}).get("data") or {}).get("feed") or {}
+        count = 0
+        for entry in feed.get("list") or []:
+            if count >= 50:
+                break
+            text = (entry.get("rich_text") or "").strip()
+            url = (entry.get("docurl") or "").strip()
+            if not text or not url:
+                continue
+            m = _SINA_TITLE.match(text)
+            title = m.group(1) if m else text[:30]
+            count += 1
+            yield HotItem(
+                title=title,
+                url=url,
+                source="sina_flash",
+                heat_score=0,
+                snippet=text[:300],
+                content=text,
+                published_at=_cst_to_iso(entry.get("create_time", "")),
+            )
+        self.logger.info(
+            "crawl.parse_done: %d items", count,
+            extra={"stage": "parse", "out_count": count},
+        )
+
+
+class WallstreetcnSpider(scrapy.Spider):
+    """华尔街见闻 全球宏观信息流：https://wallstreetcn.com/live/global
+
+    信息流混合 live（快讯）与 article（文章）；均预填 content（live 用
+    content_text，article 用 summary），避免正文抓取撞上付费墙。
+    """
+
+    name = "wallstreetcn"
+    custom_settings = {
+        "DEFAULT_REQUEST_HEADERS": {
+            "User-Agent": _UA,
+            "Referer": "https://wallstreetcn.com/",
+        }
+    }
+
+    async def start(self):
+        yield scrapy.Request(
+            "https://api-one-wscn.awtmt.com/apiv1/content/information-flow"
+            "?channel=global-channel&accept=article&limit=30",
+            callback=self.parse,
+        )
+
+    def parse(self, response):
+        count = 0
+        for item in (response.json().get("data") or {}).get("items") or []:
+            if count >= 50:
+                break
+            res = item.get("resource") or {}
+            title = (res.get("title") or "").strip()
+            url = (res.get("uri") or "").strip()
+            if not title or not url:
+                continue
+            text = (res.get("content_text") or "").strip()
+            if not text:
+                # article 类型：退而用 summary / content（剥 HTML）
+                text = _HTML_TAG.sub(" ", res.get("summary") or res.get("content") or "").strip()
+            count += 1
+            yield HotItem(
+                title=title,
+                url=url,
+                source="wallstreetcn",
+                heat_score=0,
+                snippet=text[:300],
+                content=text or title,
+                published_at=_epoch_to_iso(res.get("display_time")),
+            )
+        self.logger.info(
+            "crawl.parse_done: %d items", count,
+            extra={"stage": "parse", "out_count": count},
+        )
+
+
+class JinshiFlashSpider(scrapy.Spider):
+    """金十数据快讯：https://www.jin10.com/
+
+    flash-api 必须带 x-app-id / x-version / Origin 头，否则网关 502。
+    金十快讯没有公开详情页（/flash_detail/{id}.html 为 404），url 用首页
+    + fragment 保证 sha1(url) 去重键唯一，点击落在首页快讯区。
+    """
+
+    name = "jinshi_flash"
+    custom_settings = {
+        "DEFAULT_REQUEST_HEADERS": {
+            "User-Agent": _UA,
+            "x-app-id": "rU6QIu7JHe2gOUeR",
+            "x-version": "1.0.0",
+            "Origin": "https://www.jin10.com",
+            "Referer": "https://www.jin10.com/",
+        }
+    }
+
+    async def start(self):
+        yield scrapy.Request(
+            "https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1&max_time=&rn=50",
+            callback=self.parse,
+        )
+
+    def parse(self, response):
+        count = 0
+        for entry in response.json().get("data") or []:
+            if count >= 50:
+                break
+            data = entry.get("data") or {}
+            text = (data.get("content") or "").strip()
+            flash_id = entry.get("id") or ""
+            if not text or not flash_id:
+                continue
+            title = (data.get("title") or "").strip()
+            content = f"{title} {text}".strip() if title else text
+            count += 1
+            yield HotItem(
+                title=title or text[:30],
+                url=f"https://www.jin10.com/#flash-{flash_id}",
+                source="jinshi_flash",
+                heat_score=0,
+                snippet=text[:300],
+                content=content,
+                published_at=_cst_to_iso(entry.get("time", "")),
+            )
+        self.logger.info(
+            "crawl.parse_done: %d items", count,
+            extra={"stage": "parse", "out_count": count},
+        )
+
+
+class StcnFlashSpider(scrapy.Spider):
+    """证券时报快讯：https://www.stcn.com/article/list/kx.html"""
+
+    name = "stcn_flash"
+    custom_settings = {
+        "DEFAULT_REQUEST_HEADERS": {
+            "User-Agent": _UA,
+            "Referer": "https://www.stcn.com/article/list/kx.html",
+            "X-Requested-With": "XMLHttpRequest",
+        }
+    }
+
+    async def start(self):
+        yield scrapy.Request(
+            "https://www.stcn.com/article/list.html?type=kx&page=1",
+            callback=self.parse,
+        )
+
+    def parse(self, response):
+        count = 0
+        for entry in response.json().get("data") or []:
+            if count >= 50:
+                break
+            title = (entry.get("title") or "").strip()
+            web_url = (entry.get("web_url") or "").strip()
+            if not title or not web_url:
+                continue
+            content = (entry.get("content") or "").strip()
+            count += 1
+            yield HotItem(
+                title=title,
+                url=f"https://www.stcn.com{web_url}",
+                source="stcn_flash",
+                heat_score=0,
+                snippet=content[:300],
+                content=content or title,
+                published_at=_epoch_to_iso(entry.get("time")),
             )
         self.logger.info(
             "crawl.parse_done: %d items", count,

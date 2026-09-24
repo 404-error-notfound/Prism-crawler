@@ -4,7 +4,7 @@ Prism 热点索引爬虫 —— 定时抓取国内主流平台热榜与新闻 RS
 
 ## 功能
 
-- **多源聚合**：知乎日报、36氪、IT之家（RSSHub）+ 澎湃/网易/腾讯/少数派/爱范儿/机核/掘金（官方 RSS）+ 百度热搜（HTML）+ 今日头条、B站排行榜 & 热搜词、东方财富 7×24 快讯、同花顺快讯、财联社电报、金监总局新闻发布（JSON API）
+- **多源聚合**：知乎日报、36氪、IT之家、虎嗅（RSSHub）+ 澎湃/网易/腾讯/少数派/爱范儿/机核/掘金（官方 RSS）+ 百度热搜（HTML）+ 今日头条、B站排行榜 & 热搜词、东方财富 7×24 快讯、同花顺快讯、财联社电报、新浪财经 7×24、华尔街见闻、金十数据、证券时报快讯、金监总局新闻发布（JSON API）+ 发现报告、慧博投研（研报列表 HTML）
 - **四级 Pipeline**：正文抓取（trafilatura → readability → crawl4ai 三级）→ 向量生成（bge-small-zh-v1.5）→ SimHash 去重 → Elasticsearch 批量写入
 - **两层去重**：同批次内存缓存（零网络） + ES kNN/BM25 召回候选 → SimHash 海明距离比对（阈值 ≤ 3）
 - **Kibana 日志**：DEBUG 及以上日志（仅 hot_crawler.* / __main__）异步写入 ES `crawler_log` 索引，可在 Kibana 中实时查看
@@ -64,6 +64,12 @@ scrapy crawl eastmoney_flash
 scrapy crawl ths_flash
 scrapy crawl cls_telegraph
 scrapy crawl nfra
+scrapy crawl sina_flash
+scrapy crawl wallstreetcn
+scrapy crawl jinshi_flash
+scrapy crawl stcn_flash
+scrapy crawl fxbaogao
+scrapy crawl hibor
 ```
 
 ### Docker（爬虫容器）
@@ -82,7 +88,7 @@ docker compose logs -f crawler
 
 | Spider | 频率 | 来源 |
 |--------|------|------|
-| `news_rss` | 每 60 分钟 | 知乎日报/36氪/IT之家（RSSHub）+ 澎湃/网易/腾讯/少数派/爱范儿/机核/掘金（官方 RSS，共 10 源）|
+| `news_rss` | 每 60 分钟 | 知乎日报/36氪/IT之家/虎嗅（RSSHub）+ 澎湃/网易/腾讯/少数派/爱范儿/机核/掘金（官方 RSS，共 11 源）|
 | `baidu` | 每 30 分钟 | 百度热搜（HTML CSS selectors）|
 | `toutiao` | 每 30 分钟 | 今日头条热榜（JSON API）|
 | `bilibili` | 每 30 分钟 | B站全站排行榜 TOP30（JSON API）|
@@ -91,9 +97,15 @@ docker compose logs -f crawler
 | `ths_flash` | 每 30 分钟 | 同花顺快讯（JSON API）|
 | `cls_telegraph` | 每 30 分钟 | 财联社电报（JSON API，带签名）|
 | `nfra` | 每 60 分钟 | 金监总局新闻发布（JSON API）|
+| `sina_flash` | 每 30 分钟 | 新浪财经 7×24 快讯（JSON API）|
+| `wallstreetcn` | 每 30 分钟 | 华尔街见闻全球宏观信息流（JSON API）|
+| `jinshi_flash` | 每 30 分钟 | 金十数据快讯（JSON API，需 x-app-id 等头）|
+| `stcn_flash` | 每 30 分钟 | 证券时报快讯（JSON API）|
+| `fxbaogao` | 每 60 分钟 | 发现报告最新研报（HTML 列表）|
+| `hibor` | 每 60 分钟 | 慧博投研宏观/行业研报（HTML 列表）|
 | 清理任务 | 每 24 小时 | 删除 `crawled_at_ts` > 400 天的过期文档 |
 
-启动时九个 spider 错开 0/2/4/6/8/10/12/14/16 秒启动，避免并发写冲突。
+启动时十五个 spider 错开 0/2/4/.../28 秒启动，避免并发写冲突。
 
 ## 数据流
 
